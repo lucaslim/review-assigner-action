@@ -291,3 +291,43 @@ test("other config API errors propagate without falling back", async () => {
     ]);
   }
 });
+test("a queued label event does not request a second reviewer after the ready event", async () => {
+  const f = fixture();
+  const { data: pull } = await f.client.rest.pulls.get();
+  f.context.payload.pull_request = { ...pull, requested_reviewers: [] };
+  f.client.rest.pulls.requestReviewers = async ({ reviewers }) => {
+    pull.requested_reviewers.push(...reviewers.map(login => ({ login })));
+    return { data: pull };
+  };
+
+  f.context.payload.action = "ready_for_review";
+  await execute(f);
+  f.context.payload.action = "labeled";
+  await execute(f);
+
+  assert.equal(pull.requested_reviewers.length, 1);
+});
+test("re-adding the label requests another reviewer when the first request predates the event", async () => {
+  const f = fixture({ pull: { number: 42, user: { login: "author" }, draft: false, head: { sha: "fresh-head-sha" }, base: { ref: "main" }, requested_reviewers: [{ login: "alice" }] } });
+  f.context.payload.pull_request.requested_reviewers = [null, { slug: "frontend" }, { login: "ALICE" }];
+  assert.deepEqual(await execute(f), { kind: "requested", reviewers: ["bob"] });
+});
+test("a label event still assigns when only outsiders or the author were requested after it fired", async () => {
+  for (const login of ["outsider", "AUTHOR"]) {
+    const f = fixture({
+      members: [{ login: "author", type: "User" }, { login: "alice", type: "User" }, { login: "bob", type: "User" }],
+      pull: { number: 42, user: { login: "author" }, draft: false, head: { sha: "fresh-head-sha" }, base: { ref: "main" }, requested_reviewers: [{ login }] },
+    });
+    f.context.payload.pull_request.requested_reviewers = [];
+    assert.deepEqual(await execute(f), { kind: "requested", reviewers: ["alice"] });
+  }
+});
+test("a queued label event still removes the team request after a member was assigned", async () => {
+  const f = fixture({ pull: { number: 42, user: { login: "author" }, draft: false, head: { sha: "fresh-head-sha" }, base: { ref: "main" }, requested_reviewers: [{ login: "alice" }], requested_teams: [{ slug: "frontend" }] } });
+  f.context.payload.pull_request.requested_reviewers = [];
+  assert.deepEqual(await execute(f), { kind: "already-assigned", reviewers: ["alice"], teamRequest: "frontend" });
+  assert.deepEqual(effects(f), [
+    ["unrequest", { owner: "acme", repo: "app", pull_number: 42, reviewers: [], team_reviewers: ["frontend"] }],
+    ["output", "reviewers", ""],
+  ]);
+});

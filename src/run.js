@@ -56,9 +56,15 @@ async function assignment(settings, context, client, reporter, random) {
   };
   const teamRequest = pull.requested_teams?.find(team => team.slug === config.team)?.slug;
   const members = await teamMembers(config, client);
-  if (ready) {
-    const reviewers = [...new Set(members.map(member => member.login.toLowerCase()))]
-      .filter(login => login !== snapshot.author && (snapshot.requestedUsers.has(login) || snapshot.reviewedUsers.has(login)));
+  /** @type {Array<{ login?: string } | null> | undefined} */
+  const eventReviewers = payload.pull_request?.requested_reviewers;
+  if (ready || eventReviewers) {
+    const requestedAtEvent = new Set(eventReviewers?.map(reviewer => reviewer?.login?.toLowerCase()));
+    const reviewers = [...new Set(members.map(member => member.login.toLowerCase()))].filter(login => {
+      if (login === snapshot.author) return false;
+      if (ready) return snapshot.requestedUsers.has(login) || snapshot.reviewedUsers.has(login);
+      return snapshot.requestedUsers.has(login) && !requestedAtEvent.has(login);
+    });
     if (reviewers.length) return { kind: "already-assigned", reviewers, ...teamRequest && { teamRequest } };
   }
   const excluded = new Set([
