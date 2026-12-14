@@ -1,8 +1,12 @@
 # Review assigner action
 
-Adding `needs-review` to a non-draft PR requests review from the least-loaded eligible member of a GitHub team. The label stays on the PR. Remove and re-add it to request another person. Each label addition requests up to `count` new reviewers. Marking a draft PR ready for review also requests reviewers if it has the label. If any team member other than the author is already requested or has submitted a review, the ready event requests nobody. It logs those members and posts no comment. Re-adding the label still requests more reviewers.
+Adding `needs-review` to a non-draft PR requests up to `count` reviewers from the least-loaded eligible members of a GitHub team. The label stays on the PR. To request another person, remove and re-add the label after the first request appears.
 
-When the PR has a pending review request for the configured team, for example from `CODEOWNERS`, the action removes that team request after requesting the selected reviewers or after the ready event finds an assigned team member. Only the person is left requested. Other team requests stay. If the reviewer request fails, the team request stays. A branch protection rule that requires code owner review can stop GitHub from removing a code owner team. If GitHub rejects the removal with 422, the action emits a warning and keeps the requested reviewer.
+Marking a labeled draft ready for review also triggers assignment. The ready event skips assignment if a team member other than the author already has a pending request or has submitted a review.
+
+If you mark a PR ready and add the label together, either event can run first. The label event skips assignment if a team member other than the author has a pending request that was absent when you added the label. Both events log the assigned members when they skip assignment.
+
+When the PR has a pending review request for the configured team, for example from `CODEOWNERS`, the action removes that team request after requesting the selected reviewers or when it skips assignment because a member already has the review. Only the person is left requested. Other team requests stay. If the reviewer request fails, the team request stays. A branch protection rule that requires code owner review can stop GitHub from removing a code owner team. If GitHub rejects the removal with 422, the action emits a warning and keeps the requested reviewer.
 
 Load is the number of open PRs in this repository currently requesting that person's review. Equal loads use a uniform random tie-break.
 
@@ -16,7 +20,7 @@ The author, event sender, bots, excluded logins, current requested reviewers, an
 | `label` | No | `needs-review` | Label that triggers assignment. |
 | `config-path` | No | `.github/review-assigner.yml` | YAML rotation config path on the base branch, falling back to the PR head commit only on 404. |
 
-The `reviewers` output contains comma-separated requested logins. It is empty when the event is ignored, the PR is a draft, a ready event already has an assigned team member, or nobody is eligible. API errors and invalid configuration fail the run.
+The `reviewers` output lists the logins requested by this run, separated by commas. It is empty when the run requests nobody. API errors and invalid configuration fail the run.
 
 ## Config file
 
