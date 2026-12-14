@@ -291,3 +291,19 @@ test("other config API errors propagate without falling back", async () => {
     ]);
   }
 });
+test("a queued label event does not request a second reviewer after the ready event", async () => {
+  const f = fixture();
+  const { data: pull } = await f.client.rest.pulls.get();
+  f.context.payload.pull_request = { ...pull, requested_reviewers: [] };
+  f.client.rest.pulls.requestReviewers = async ({ reviewers }) => {
+    pull.requested_reviewers.push(...reviewers.map(login => ({ login })));
+    return { data: pull };
+  };
+
+  f.context.payload.action = "ready_for_review";
+  await execute(f);
+  f.context.payload.action = "labeled";
+  await execute(f);
+
+  assert.equal(pull.requested_reviewers.length, 1);
+});
